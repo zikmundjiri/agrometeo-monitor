@@ -1,0 +1,12 @@
+[
+  { "id": 1, "name": "Lesonice", "lat": 49.11, "lon": 15.76, "stations": ["ILESON12", "ILESON14", "ILESON05"] },
+  { "id": 2, "name": "Babice", "lat": 49.14, "lon": 15.86, "stations": ["IBABIC37"] },
+  { "id": 3, "name": "Cidlina", "lat": 49.09, "lon": 15.78, "stations": ["ICIDLI1"] },
+  { "id": 4, "name": "Jakubov", "lat": 49.15, "lon": 15.73, "stations": ["IJAKUB9", "IJAKUB21"] },
+  { "id": 5, "name": "Vranín", "lat": 49.07, "lon": 15.79, "stations": ["IMORAV17"] },
+  { "id": 6, "name": "Komárovice", "lat": 49.13, "lon": 15.71, "stations": ["IKOMRO2"] },
+  { "id": 7, "name": "Rokytnice", "lat": 49.16, "lon": 15.77, "stations": ["IROKYT38", "IROKYT43"] },
+  { "id": 8, "name": "Chlístov", "lat": 49.24, "lon": 15.81, "stations": ["ICHLST10", "ICHLST16"] },
+  { "id": 9, "name": "Markvartice", "lat": 49.06, "lon": 15.73, "stations": ["IMARKV7", "IMARKV11", "ICZECHRE11"] },
+  { "id": 10, "name": "Mastník", "lat": 49.17, "lon": 15.84, "stations": ["IMASTN5", "IMASTN7"] }
+]
