@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#2e7d32">
+  <title>Přehled počasí</title>
+  <style>
+    body { font-family: sans-serif; max-width: 820px; margin: 20px auto; padding: 0 12px; background: #f6f8f7; color: #1b1f1c; }
+    .card { background: #fff; padding: 18px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); margin-bottom: 16px; }
+    input { width: 100%; box-sizing: border-box; padding: 10px; margin-bottom: 10px; font-size: 16px; border: 1px solid #cfd8d2; border-radius: 6px; }
+    button { padding: 10px 16px; cursor: pointer; background: #2e7d32; color: #fff; border: none; border-radius: 6px; font-size: 15px; }
+    button.secondary { background: #555; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .actions { display: flex; gap: 6px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+    th, td { border-bottom: 1px solid #e0e0e0; padding: 9px 6px; text-align: left; }
+    th { background: #eef3ef; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .hidden { display: none; }
+    .msg-err { color: #c62828; margin-top: 10px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div id="loginBox" class="card">
+    <h2>Přihlášení</h2>
+    <input type="email" id="email" placeholder="E-mail" autocomplete="username">
+    <input type="password" id="password" placeholder="Heslo" autocomplete="current-password">
+    <button id="loginBtn" onclick="login()">Přihlásit</button>
+    <div id="loginMsg" class="msg-err"></div>
+  </div>
+
+  <div id="dataBox" class="card hidden">
+    <div class="top-bar">
+      <h2 style="margin:0; font-size:20px;">Aktuální přehled</h2>
+      <div class="actions">
+        <button onclick="refreshAll()">Obnovit</button>
+        <button class="secondary" onclick="logout()">Odhlásit</button>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Název</th>
+          <th class="num">Stanic</th>
+          <th class="num">Teplota</th>
+          <th class="num">Srážky dnes</th>
+          <th class="num">Srážky včera</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <script type="module">
+    import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+    const SUPABASE_URL = "https://utlvnofpjaympuuuppbwk.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_4K-BJLtifnJldtGmDCItMw_kXe3nrxt";
+    const SESSION_KEY = "meteo_single_session_id";
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true
+      }
+    });
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function fmtNum(val, unit = "") {
+      if (val === null || val === undefined || Number.isNaN(Number(val))) return "-";
+      return `${Number(val).toFixed(1).replace(".", ",")} ${unit}`.trim();
+    }
+
+    function showLogin(msg = "") {
+      document.getElementById("dataBox").classList.add("hidden");
+      document.getElementById("loginBox").classList.remove("hidden");
+      document.getElementById("loginMsg").innerText = msg;
+    }
+
+    function showData() {
+      document.getElementById("loginMsg").innerText = "";
+      document.getElementById("loginBox").classList.add("hidden");
+      document.getElementById("dataBox").classList.remove("hidden");
+    }
+
+    async function claimSingleSession(userId) {
+      const newSessionId = crypto.randomUUID();
+      const { error } = await supabase
+        .from("user_single_session")
+        .upsert(
+          {
+            user_id: userId,
+            active_session_id: newSessionId,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: "user_id" }
+        );
+      if (error) throw error;
+      localStorage.setItem(SESSION_KEY, newSessionId);
+      return newSessionId;
+    }
+
+    async function verifyStillActiveSession(userId) {
+      const localSessionId = localStorage.getItem(SESSION_KEY);
+      if (!localSessionId) return false;
+
+      const { data, error } = await supabase
+        .from("user_single_session")
+        .select("active_session_id")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (error || !data) return false;
+      return data.active_session_id === localSessionId;
+    }
+
+    async function forceKickToLogin(msg = "Účet byl přihlášen na jiném zařízení.") {
+      localStorage.removeItem(SESSION_KEY);
+      await supabase.auth.signOut();
+      showLogin(msg);
+    }
+
+    async function loadWeatherTable() {
+      const { data, error } = await supabase
+        .from("village_weather_status")
+        .select("village_id, village_name, station_count, current_temp_c, precip_today_mm, precip_yesterday_mm")
+        .order("village_id", { ascending: true });
+
+      if (error) {
+        document.getElementById("rows").innerHTML = `<tr><td colspan="5">Chyba načtení dat</td></tr>`;
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        document.getElementById("rows").innerHTML = `<tr><td colspan="5">Zatím nejsou k dispozici žádná data</td></tr>`;
+        return;
+      }
+
+      document.getElementById("rows").innerHTML = data.map(r => `
+        <tr>
+          <td>${escapeHtml(r.village_name)}</td>
+          <td class="num">${r.station_count ?? "-"}</td>
+          <td class="num">${fmtNum(r.current_temp_c, "°C")}</td>
+          <td class="num">${fmtNum(r.precip_today_mm, "mm")}</td>
+          <td class="num">${fmtNum(r.precip_yesterday_mm, "mm")}</td>
+        </tr>
+      `).join("");
+    }
+
+    window.refreshAll = async function () {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return forceKickToLogin("");
+      const ok = await verifyStillActiveSession(session.user.id);
+      if (!ok) return forceKickToLogin("Tento účet byl právě přihlášen jinde.");
+      await loadWeatherTable();
+    };
+
+    window.login = async function () {
+      const btn = document.getElementById("loginBtn");
+      btn.disabled = true;
+      document.getElementById("loginMsg").innerText = "";
+
+      try {
+        const email = document.getElementById("email").value.trim();
+        const password = document.getElementById("password").value;
+
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error || !data.user) {
+          document.getElementById("loginMsg").innerText = "Neplatné přihlašovací údaje.";
+          return;
+        }
+
+        await claimSingleSession(data.user.id);
+        showData();
+        await loadWeatherTable();
+      } catch {
+        document.getElementById("loginMsg").innerText = "Přihlášení se nezdařilo. Zkontroluj nastavení Supabase.";
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    window.logout = async function () {
+      localStorage.removeItem(SESSION_KEY);
+      await supabase.auth.signOut();
+      showLogin("");
+    };
+
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) {
+      const ok = await verifyStillActiveSession(session.user.id);
+      if (ok) {
+        showData();
+        await loadWeatherTable();
+      } else {
+        await forceKickToLogin("Relace vypršela nebo se přihlásilo jiné zařízení.");
+      }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        window.refreshAll();
+      }
+    });
+  </script>
+</body>
+</html>
